@@ -3532,6 +3532,7 @@ pub fn check_event_permission(
         | Event::ContextMenu(..)
         | Event::SessionSuggestions(..)
         | Event::SessionCountsUpdate(..)
+        | Event::SessionIndicatorDisabled
         | Event::FolderSessionsUpdate(..)
         | Event::TerminalCommandSubmitted
         | Event::SavedSessionPreview(..)

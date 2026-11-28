@@ -1354,6 +1354,7 @@ pub enum Event {
     PromptResult(u64, crate::prompt::PromptResult),
     SessionSuggestions(SessionSuggestions),
     SessionCountsUpdate(SessionCounts),
+    SessionIndicatorDisabled,
     FolderSessionsUpdate(FolderSessions),
     TerminalCommandSubmitted,
     SessionPreview(SessionPreview),

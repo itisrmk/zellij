@@ -606,6 +606,10 @@ impl TryFrom<ProtobufEvent> for Event {
                 },
                 _ => Err("Malformed payload for the SessionCountsUpdate Event"),
             },
+            Some(ProtobufEventType::SessionIndicatorDisabled) => match protobuf_event.payload {
+                None => Ok(Event::SessionIndicatorDisabled),
+                _ => Err("Malformed payload for the SessionIndicatorDisabled Event"),
+            },
             Some(ProtobufEventType::FolderSessionsUpdate) => match protobuf_event.payload {
                 Some(ProtobufEventPayload::FolderSessionsUpdatePayload(payload)) => {
                     Ok(Event::FolderSessionsUpdate(payload.into()))
@@ -1465,6 +1469,10 @@ impl TryFrom<Event> for ProtobufEvent {
             Event::SessionCountsUpdate(counts) => Ok(ProtobufEvent {
                 name: ProtobufEventType::SessionCountsUpdate as i32,
                 payload: Some(event::Payload::SessionCountsUpdatePayload(counts.into())),
+            }),
+            Event::SessionIndicatorDisabled => Ok(ProtobufEvent {
+                name: ProtobufEventType::SessionIndicatorDisabled as i32,
+                payload: None,
             }),
             Event::FolderSessionsUpdate(folder_sessions) => Ok(ProtobufEvent {
                 name: ProtobufEventType::FolderSessionsUpdate as i32,
@@ -2980,6 +2988,7 @@ impl TryFrom<ProtobufEventType> for EventType {
             ProtobufEventType::PromptResult => EventType::PromptResult,
             ProtobufEventType::SessionSuggestions => EventType::SessionSuggestions,
             ProtobufEventType::SessionCountsUpdate => EventType::SessionCountsUpdate,
+            ProtobufEventType::SessionIndicatorDisabled => EventType::SessionIndicatorDisabled,
             ProtobufEventType::FolderSessionsUpdate => EventType::FolderSessionsUpdate,
             ProtobufEventType::TerminalCommandSubmitted => EventType::TerminalCommandSubmitted,
             ProtobufEventType::SessionPreview => EventType::SessionPreview,
@@ -3060,6 +3069,7 @@ impl TryFrom<EventType> for ProtobufEventType {
             EventType::PromptResult => ProtobufEventType::PromptResult,
             EventType::SessionSuggestions => ProtobufEventType::SessionSuggestions,
             EventType::SessionCountsUpdate => ProtobufEventType::SessionCountsUpdate,
+            EventType::SessionIndicatorDisabled => ProtobufEventType::SessionIndicatorDisabled,
             EventType::FolderSessionsUpdate => ProtobufEventType::FolderSessionsUpdate,
             EventType::TerminalCommandSubmitted => ProtobufEventType::TerminalCommandSubmitted,
             EventType::SessionPreview => ProtobufEventType::SessionPreview,
@@ -5295,6 +5305,7 @@ mod session_suggestion_conversions {
                 running: 2,
                 resumable_matching: 1,
             }));
+            round_trip(Event::SessionIndicatorDisabled);
             round_trip(Event::FolderSessionsUpdate(FolderSessions {
                 folder: "/a/".to_owned(),
                 running: vec!["r".to_owned()],

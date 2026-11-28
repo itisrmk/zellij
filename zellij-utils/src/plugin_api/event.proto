@@ -95,6 +95,7 @@ enum EventType {
     DesktopIntegration = 69;
     LiveViewStateChanged = 71;
     PluginSettingsEntries = 72;
+    SessionIndicatorDisabled = 73;
 }
 
 message EventNameList {

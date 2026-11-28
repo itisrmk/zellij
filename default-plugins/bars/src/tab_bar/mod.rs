@@ -171,6 +171,7 @@ impl TabBar {
             EventType::ActionComplete,
             EventType::GlobalAttentionUpdate,
             EventType::SessionCountsUpdate,
+            EventType::SessionIndicatorDisabled,
         ]);
     }
 
@@ -274,7 +275,9 @@ impl TabBar {
         }
         if matches!(
             event,
-            Event::GlobalAttentionUpdate(_) | Event::SessionCountsUpdate(_)
+            Event::GlobalAttentionUpdate(_)
+                | Event::SessionCountsUpdate(_)
+                | Event::SessionIndicatorDisabled
         ) {
             return if self.session_indicator.update(event) {
                 RenderResponse::Slots(self.slots.keys().copied().collect())

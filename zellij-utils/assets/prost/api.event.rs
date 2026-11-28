@@ -1683,6 +1683,7 @@ pub enum EventType {
     DesktopIntegration = 69,
     LiveViewStateChanged = 71,
     PluginSettingsEntries = 72,
+    SessionIndicatorDisabled = 73,
 }
 impl EventType {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -1761,6 +1762,7 @@ impl EventType {
             EventType::DesktopIntegration => "DesktopIntegration",
             EventType::LiveViewStateChanged => "LiveViewStateChanged",
             EventType::PluginSettingsEntries => "PluginSettingsEntries",
+            EventType::SessionIndicatorDisabled => "SessionIndicatorDisabled",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -1836,6 +1838,7 @@ impl EventType {
             "DesktopIntegration" => Some(Self::DesktopIntegration),
             "LiveViewStateChanged" => Some(Self::LiveViewStateChanged),
             "PluginSettingsEntries" => Some(Self::PluginSettingsEntries),
+            "SessionIndicatorDisabled" => Some(Self::SessionIndicatorDisabled),
             _ => None,
         }
     }

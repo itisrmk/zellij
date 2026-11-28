@@ -216,6 +216,7 @@ impl CompactBar {
                 EventType::ActionComplete,
                 EventType::GlobalAttentionUpdate,
                 EventType::SessionCountsUpdate,
+                EventType::SessionIndicatorDisabled,
             ]
         };
         subscribe(&events);
@@ -400,7 +401,9 @@ impl CompactBar {
             _ => {},
         }
         match event {
-            Event::GlobalAttentionUpdate(_) | Event::SessionCountsUpdate(_) => {
+            Event::GlobalAttentionUpdate(_)
+            | Event::SessionCountsUpdate(_)
+            | Event::SessionIndicatorDisabled => {
                 if self.session_indicator.update(event) {
                     RenderResponse::Slots(self.main_slot_ids())
                 } else {

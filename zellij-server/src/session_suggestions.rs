@@ -337,6 +337,7 @@ impl SessionSuggestionsService {
                 session_indicator,
             } => {
                 let changed = self.config != config;
+                let indicator_was_enabled = self.configured && self.session_indicator;
                 self.config = config;
                 self.startup_card = startup_card;
                 self.session_indicator = session_indicator;
@@ -346,6 +347,14 @@ impl SessionSuggestionsService {
                 }
                 if !self.session_indicator {
                     self.watcher = None;
+                    if indicator_was_enabled {
+                        self.last_counts = None;
+                        let _ = self.senders.send_to_plugin(PluginInstruction::Update(vec![(
+                            None,
+                            None,
+                            Event::SessionIndicatorDisabled,
+                        )]));
+                    }
                 } else {
                     self.start_reporting_counts();
                 }
@@ -413,11 +422,11 @@ impl SessionSuggestionsService {
                 plugin_id,
                 client_id,
             } => {
+                self.subscribers.insert((plugin_id, client_id));
                 if self.configured && !self.session_indicator {
                     return;
                 }
                 self.ensure_index();
-                self.subscribers.insert((plugin_id, client_id));
                 if !self.reports_counts() {
                     return;
                 }
@@ -1422,6 +1431,42 @@ mod tests {
             startup_card,
             session_indicator: false,
         });
+    }
+
+    #[test]
+    fn disabling_the_indicator_notifies_bars_and_keeps_subscribers() {
+        let (to_plugin, plugin_receiver) = zellij_utils::channels::unbounded();
+        let senders = ThreadSenders {
+            to_plugin: Some(zellij_utils::channels::SenderWithContext::new(to_plugin)),
+            should_silently_fail: true,
+            ..Default::default()
+        };
+        let (own_sender, _own_receiver) = channel();
+        let mut service = SessionSuggestionsService::new(senders, own_sender);
+        service.configured = true;
+        service.subscribers.insert((1, 1));
+        service.last_counts = Some(SessionCounts::default());
+
+        configure_startup_card(&mut service, StartupCard::Never);
+
+        let (instruction, _) = plugin_receiver.try_recv().unwrap();
+        match instruction {
+            PluginInstruction::Update(events) => {
+                assert!(matches!(
+                    events.as_slice(),
+                    [(None, None, Event::SessionIndicatorDisabled)]
+                ));
+            },
+            _ => panic!("expected an indicator update"),
+        }
+        assert_eq!(service.last_counts, None);
+
+        service.handle(SessionSuggestionsJob::Subscribe {
+            plugin_id: 2,
+            client_id: 1,
+        });
+        assert_eq!(service.subscribers, BTreeSet::from([(1, 1), (2, 1)]));
+        assert!(plugin_receiver.try_recv().is_err());
     }
 
     fn start(service: &mut SessionSuggestionsService, card_for_client: Option<ClientId>) {

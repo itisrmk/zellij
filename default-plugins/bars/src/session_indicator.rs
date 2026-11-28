@@ -161,6 +161,10 @@ impl SessionIndicator {
                 self.enabled = true;
                 changed
             },
+            Event::SessionIndicatorDisabled => {
+                self.hovered = false;
+                std::mem::take(&mut self.enabled)
+            },
             _ => false,
         }
     }
@@ -429,6 +433,18 @@ mod tests {
         assert!(turned_on.variants().is_empty());
         assert!(turned_on.update(&Event::GlobalAttentionUpdate(GlobalAttention::default())));
         assert_eq!(texts(turned_on.variants()), vec!["0 running", "0"]);
+    }
+
+    #[test]
+    fn disabling_the_indicator_hides_it_until_counts_resume() {
+        let mut indicator = indicator(None, 2);
+        assert!(indicator.is_visible());
+        assert!(indicator.update(&Event::SessionIndicatorDisabled));
+        assert!(!indicator.is_visible());
+        assert_eq!(indicator.click_action(), None);
+        assert!(!indicator.update(&Event::SessionIndicatorDisabled));
+        assert!(indicator.update(&Event::SessionCountsUpdate(SessionCounts::default())));
+        assert!(indicator.is_visible());
     }
 
     #[test]
