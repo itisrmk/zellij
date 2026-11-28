@@ -1,4 +1,4 @@
-use crate::os_input_output::SignalEvent;
+use crate::os_input_output::{retry_ipc_connect, IpcConnectMode, SignalEvent};
 
 use async_trait::async_trait;
 use signal_hook::consts::signal::*;
@@ -79,25 +79,12 @@ impl Iterator for BlockingSignalIterator {
 /// Connects to the server at `path`, waiting for it to start listening.
 pub(crate) fn connect_ipc(
     path: &Path,
-    give_up_after: Option<std::time::Duration>,
+    mode: IpcConnectMode,
 ) -> std::io::Result<(
     IpcSenderWithContext<zellij_utils::ipc::ClientToServerMsg>,
     IpcReceiverWithContext<zellij_utils::ipc::ServerToClientMsg>,
 )> {
-    let started = std::time::Instant::now();
-    let socket = loop {
-        match zellij_utils::consts::ipc_connect(path) {
-            Ok(socket) => break socket,
-            Err(e) => {
-                if let Some(limit) = give_up_after {
-                    if e.kind() == io::ErrorKind::NotFound || started.elapsed() >= limit {
-                        return Err(e);
-                    }
-                }
-                std::thread::sleep(std::time::Duration::from_millis(50))
-            },
-        }
-    };
+    let socket = retry_ipc_connect(path, mode, zellij_utils::consts::ipc_connect)?;
     let sender = IpcSenderWithContext::new(socket);
     let receiver = sender.get_receiver();
     Ok((sender, receiver))
@@ -130,9 +117,12 @@ mod tests {
     fn a_session_whose_socket_is_gone_is_reported_at_once() {
         let dir = tempfile::tempdir().unwrap();
         let started = Instant::now();
-        let error = connect_ipc(&dir.path().join("gone"), Some(Duration::from_secs(30)))
-            .err()
-            .expect("there is nothing to connect to");
+        let error = connect_ipc(
+            &dir.path().join("gone"),
+            IpcConnectMode::Running(Duration::from_secs(30)),
+        )
+        .err()
+        .expect("there is nothing to connect to");
         assert_eq!(error.kind(), io::ErrorKind::NotFound);
         assert!(started.elapsed() < Duration::from_secs(5));
         assert_eq!(
@@ -149,7 +139,7 @@ mod tests {
         assert!(path.exists());
         let limit = Duration::from_millis(300);
         let started = Instant::now();
-        let error = connect_ipc(&path, Some(limit))
+        let error = connect_ipc(&path, IpcConnectMode::Running(limit))
             .err()
             .expect("nobody listens on a stale socket");
         assert_ne!(error.kind(), io::ErrorKind::NotFound);
@@ -163,6 +153,36 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("live");
         let _listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
-        assert!(connect_ipc(&path, Some(Duration::from_secs(5))).is_ok());
+        assert!(connect_ipc(&path, IpcConnectMode::Running(Duration::from_secs(5))).is_ok());
+    }
+
+    #[test]
+    fn a_starting_server_has_time_to_create_its_socket() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("starting");
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(100));
+                std::os::unix::net::UnixListener::bind(&path).unwrap()
+            });
+            assert!(connect_ipc(&path, IpcConnectMode::Starting(Duration::from_secs(5))).is_ok());
+            worker.join().unwrap();
+        });
+    }
+
+    #[test]
+    fn a_starting_server_that_never_binds_times_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("never-started");
+        let limit = Duration::from_millis(100);
+        let started = Instant::now();
+        let error = connect_ipc(&path, IpcConnectMode::Starting(limit))
+            .err()
+            .expect("the server never creates a socket");
+
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+        assert!(error.to_string().contains("never-started"));
+        assert!(started.elapsed() >= limit);
+        assert!(started.elapsed() < Duration::from_secs(5));
     }
 }

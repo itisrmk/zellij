@@ -1310,7 +1310,12 @@ pub fn start_client(
         }
     }
 
-    if let Err(e) = os_input.connect_to_server(&*ipc_pipe) {
+    let connection = if starts_server {
+        os_input.connect_to_starting_server(&*ipc_pipe)
+    } else {
+        os_input.connect_to_server(&*ipc_pipe)
+    };
+    if let Err(e) = connection {
         exit_after_startup_error(Some(terminal_teardown), connect_error_message(e));
     }
     os_input.send_to_server(first_msg);
@@ -1964,7 +1969,7 @@ pub fn start_server_detached(
         },
     };
 
-    if let Err(e) = os_input.connect_to_server(&*ipc_pipe) {
+    if let Err(e) = os_input.connect_to_starting_server(&*ipc_pipe) {
         eprintln!("{}", connect_error_message(e));
         std::process::exit(1);
     }

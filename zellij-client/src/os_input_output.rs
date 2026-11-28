@@ -30,6 +30,58 @@ use zellij_utils::{
 
 const SIGWINCH_CB_THROTTLE_DURATION: time::Duration = time::Duration::from_millis(50);
 const RUNNING_SERVER_CONNECT_LIMIT: time::Duration = time::Duration::from_secs(2);
+const STARTING_SERVER_CONNECT_LIMIT: time::Duration = time::Duration::from_secs(10);
+
+pub(crate) enum IpcConnectMode {
+    Unbounded,
+    Running(time::Duration),
+    Starting(time::Duration),
+}
+
+pub(crate) fn retry_ipc_connect<T>(
+    path: &Path,
+    mode: IpcConnectMode,
+    mut connect: impl FnMut(&Path) -> io::Result<T>,
+) -> io::Result<T> {
+    let started = time::Instant::now();
+    loop {
+        match connect(path) {
+            Ok(connection) => return Ok(connection),
+            Err(error) => {
+                if cfg!(windows) && error.kind() == io::ErrorKind::PermissionDenied {
+                    return Err(error);
+                }
+                let mut delay = time::Duration::from_millis(50);
+                match mode {
+                    IpcConnectMode::Running(limit) => {
+                        if (!cfg!(windows) && error.kind() == io::ErrorKind::NotFound)
+                            || started.elapsed() >= limit
+                        {
+                            return Err(error);
+                        }
+                    },
+                    IpcConnectMode::Starting(limit) => {
+                        let remaining = limit.saturating_sub(started.elapsed());
+                        if remaining.is_zero() {
+                            return Err(io::Error::new(
+                                io::ErrorKind::TimedOut,
+                                format!(
+                                    "server did not answer on {} within {:?}: {}",
+                                    path.display(),
+                                    limit,
+                                    error
+                                ),
+                            ));
+                        }
+                        delay = delay.min(remaining);
+                    },
+                    IpcConnectMode::Unbounded => {},
+                }
+                thread::sleep(delay);
+            },
+        }
+    }
+}
 
 pub(crate) const ENABLE_MOUSE_SUPPORT: &str =
     "\u{1b}[?1000h\u{1b}[?1002h\u{1b}[?1003h\u{1b}[?1015h\u{1b}[?1006h";
@@ -185,6 +237,9 @@ pub trait ClientOsApi: Send + Sync + std::fmt::Debug {
     /// Fails only when the server refuses this client.
     fn connect_to_server(&self, path: &Path) -> std::io::Result<()>;
     fn connect_to_running_server(&self, path: &Path) -> std::io::Result<()> {
+        self.connect_to_server(path)
+    }
+    fn connect_to_starting_server(&self, path: &Path) -> std::io::Result<()> {
         self.connect_to_server(path)
     }
     fn spawn_server(&self, socket_path: &Path, debug: bool) -> Result<(), std::io::Error> {
@@ -356,16 +411,16 @@ impl ClientOsApi for ClientOsInputOutput {
         }
     }
     fn connect_to_server(&self, path: &Path) -> std::io::Result<()> {
-        let (sender, receiver) = connect_ipc(path, None)?;
-        *self.send_instructions_to_server.lock().unwrap() = Some(sender);
-        *self.receive_instructions_from_server.lock().unwrap() = Some(receiver);
-        Ok(())
+        self.connect_with_mode(path, IpcConnectMode::Unbounded)
     }
     fn connect_to_running_server(&self, path: &Path) -> std::io::Result<()> {
-        let (sender, receiver) = connect_ipc(path, Some(RUNNING_SERVER_CONNECT_LIMIT))?;
-        *self.send_instructions_to_server.lock().unwrap() = Some(sender);
-        *self.receive_instructions_from_server.lock().unwrap() = Some(receiver);
-        Ok(())
+        self.connect_with_mode(path, IpcConnectMode::Running(RUNNING_SERVER_CONNECT_LIMIT))
+    }
+    fn connect_to_starting_server(&self, path: &Path) -> std::io::Result<()> {
+        self.connect_with_mode(
+            path,
+            IpcConnectMode::Starting(STARTING_SERVER_CONNECT_LIMIT),
+        )
     }
     fn load_palette(&self) -> Palette {
         // this was removed because termbg doesn't release stdin in certain scenarios (we know of
@@ -406,6 +461,15 @@ impl ClientOsApi for ClientOsInputOutput {
 
     fn env_variable(&self, name: &str) -> Option<String> {
         std::env::var(name).ok()
+    }
+}
+
+impl ClientOsInputOutput {
+    fn connect_with_mode(&self, path: &Path, mode: IpcConnectMode) -> io::Result<()> {
+        let (sender, receiver) = connect_ipc(path, mode)?;
+        *self.send_instructions_to_server.lock().unwrap() = Some(sender);
+        *self.receive_instructions_from_server.lock().unwrap() = Some(receiver);
+        Ok(())
     }
 }
 
