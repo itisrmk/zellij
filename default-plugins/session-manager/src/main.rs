@@ -804,7 +804,7 @@ impl State {
                 self.render_welcome_text(cols);
                 self.render_classic(rows, cols);
             },
-            Some(PanelSize::Manager) if cols >= 60 => {
+            Some(PanelSize::Manager) if cols >= 60 && !self.is_classic_welcome_screen() => {
                 let list_cols = Self::sessions_list_cols(cols);
                 self.render_welcome_text(list_cols);
                 self.footer_deferred = true;
@@ -846,6 +846,10 @@ impl State {
 }
 
 impl State {
+    fn is_classic_welcome_screen(&self) -> bool {
+        self.is_welcome_screen && self.is_multi_screen
+    }
+
     fn render_welcome_text(&mut self, list_cols: usize) {
         self.top_offset =
             if self.panel.size == Some(PanelSize::Manager) && self.shows_browser_tabs() {
@@ -3434,7 +3438,8 @@ impl State {
     }
     fn handle_panel_key(&mut self, key: &KeyWithModifier) -> Option<bool> {
         let size = self.panel.size?;
-        if self.renaming_session_name.is_some()
+        if self.is_classic_welcome_screen()
+            || self.renaming_session_name.is_some()
             || self.show_kill_all_sessions_warning
             || self.pending_delete_exited
             || self.pending_session_stop.is_some()
@@ -4269,6 +4274,33 @@ mod welcome_text_tests {
             vec!["averyveryverylongword", "x"]
         );
         assert!(wrap_words("", 10).is_empty());
+    }
+}
+
+#[cfg(test)]
+mod classic_welcome_screen_tests {
+    use super::*;
+
+    #[test]
+    fn the_classic_welcome_screen_navigates_layouts_without_the_manager_preview() {
+        let mut state = State::default();
+        state.is_welcome_screen = true;
+        state.is_multi_screen = true;
+        state.active_screen = ActiveScreen::NewSession;
+        state.panel.size = Some(PanelSize::Manager);
+        let first = LayoutInfo::BuiltIn("default".to_owned());
+        let second = LayoutInfo::BuiltIn("compact".to_owned());
+        state
+            .new_session_info
+            .update_layout_list(vec![first.clone(), second.clone()]);
+
+        assert!(state.handle_key(KeyWithModifier::new(BareKey::Down)));
+        assert_eq!(state.new_session_info.selected_layout_info(), Some(second));
+        assert!(state.handle_key(KeyWithModifier::new(BareKey::Up)));
+        assert_eq!(state.new_session_info.selected_layout_info(), Some(first));
+
+        state.render_plugin(24, 120);
+        assert!(state.panel.preview_area.is_none());
     }
 }
 
